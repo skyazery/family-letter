@@ -1,0 +1,301 @@
+/* 가족 비밀 편지 – 시트 프로그램
+   시트에서 확장 프로그램 → Apps Script 에 이 파일 전체를 붙여넣어요.
+   웹페이지(app.js)는 이 프로그램과만 이야기해요.
+   비밀 지키기: 각 사람에게는 "자기가 쓸 상대"와 "자기가 받은/보낸 편지"만 돌려줘요. */
+
+const NAMES = ['거룩', '순결', '소리', '시온', '보금'];   // 처음 설정할 때만 쓰여요
+const TAB = { family: '가족', draw: '추첨', letters: '편지', settings: '설정' };
+const MAX_LEN = 3000;
+
+/* ---------- 시트 메뉴 ---------- */
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('💌 비밀 편지')
+    .addItem('① 처음 설정하기 (한 번만)', 'setupAll')
+    .addItem('다음 추첨 날짜 정하기', 'menuSetNextDraw')
+    .addItem('지금 바로 새로 추첨하기', 'menuDrawNow')
+    .addItem('개인 주소 다시 만들기', 'menuRebuildLinks')
+    .addToUi();
+}
+
+function setupAll() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActive();
+  ensureTabs_(ss);
+
+  const fam = ss.getSheetByName(TAB.family);
+  if (fam.getLastRow() < 2) {
+    const used = {};
+    const rows = NAMES.map(n => [n, newKey_(used), '']);
+    fam.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+
+  const site = ui.prompt('웹페이지 주소',
+    '편지 웹페이지 주소를 넣어 주세요.\n예: https://skyazery.github.io/family-letter/\n(아직 모르면 비워 두고 나중에 「개인 주소 다시 만들기」를 눌러요)',
+    ui.ButtonSet.OK);
+  if (site.getSelectedButton() === ui.Button.OK && site.getResponseText().trim()) {
+    setSetting_('사이트 주소', site.getResponseText().trim());
+  }
+  buildLinks_();
+
+  if (currentRound_() === 0) drawRound_();
+  if (!getSetting_('다음 추첨 날짜')) menuSetNextDraw();
+  ui.alert('설정이 끝났어요. 「가족」 탭에 각자의 개인 주소가 있어요.\n주소는 그 사람에게만 따로 보내 주세요.');
+}
+
+function menuSetNextDraw() {
+  const ui = SpreadsheetApp.getUi();
+  ensureTabs_(SpreadsheetApp.getActive());
+  const now = getSetting_('다음 추첨 날짜') || '(없음)';
+  const d = ui.prompt('다음 추첨 날짜',
+    '지금 설정: ' + now + '\n\n새 날짜를 2026-12-21 처럼 넣어 주세요.\n그날 0시가 지나면 새 회차가 추첨돼요.\n(비워 두면 자동 추첨을 하지 않아요)',
+    ui.ButtonSet.OK_CANCEL);
+  if (d.getSelectedButton() !== ui.Button.OK) return;
+  const txt = d.getResponseText().trim();
+  if (txt && !parseDate_(txt)) { ui.alert('날짜 모양이 달라요. 2026-12-21 처럼 넣어 주세요.'); return; }
+  setSetting_('다음 추첨 날짜', txt);
+
+  const curGap = getSetting_('반복 간격(일)') || '7';
+  const g = ui.prompt('반복 간격',
+    '추첨 날이 지나면 며칠 뒤에 다시 추첨할까요?\n7 = 매주, 14 = 2주마다, 0 = 반복 안 함 (그때마다 직접 날짜를 정해요)\n지금 설정: ' + curGap,
+    ui.ButtonSet.OK_CANCEL);
+  if (g.getSelectedButton() === ui.Button.OK) {
+    const n = parseInt(g.getResponseText().trim(), 10);
+    if (!isNaN(n) && n >= 0) setSetting_('반복 간격(일)', String(n));
+  }
+  ui.alert('저장했어요.\n다음 추첨: ' + (txt || '(자동 추첨 없음)') + '\n반복 간격: ' + getSetting_('반복 간격(일)') + '일');
+}
+
+function menuDrawNow() {
+  const ui = SpreadsheetApp.getUi();
+  const ok = ui.alert('지금 바로 새로 추첨할까요?',
+    '지금 회차가 끝나고 새 회차가 시작돼요.\n이번 회차에 아직 편지를 안 쓴 사람은 쓸 수 없게 돼요.',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  withLock_(() => drawRound_());
+  ui.alert(currentRound_() + '회차 추첨을 했어요.');
+}
+
+function menuRebuildLinks() {
+  buildLinks_();
+  SpreadsheetApp.getUi().alert('「가족」 탭의 개인 주소를 다시 만들었어요.');
+}
+
+/* ---------- 웹페이지와 이야기하기 ---------- */
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  return out_(handle_(p.action, p.k, p));
+}
+
+function doPost(e) {
+  let p = {};
+  try { p = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad' }); }
+  return out_(handle_(p.action, p.k, p));
+}
+
+function handle_(action, key, p) {
+  try {
+    return withLock_(() => {
+      maybeAutoDraw_();
+      const me = whoIs_(key);
+      if (!me) return { ok: false, error: 'nokey' };
+      if (action === 'me') return state_(me);
+      if (action === 'send') return send_(me, String(p.text || ''));
+      return { ok: false, error: 'bad' };
+    });
+  } catch (err) {
+    return { ok: false, error: 'server', msg: String(err) };
+  }
+}
+
+function state_(me) {
+  const round = currentRound_();
+  const target = targetOf_(round, me);
+  const letters = readLetters_();
+  const mine = letters.filter(l => l.from === me || l.to === me);
+  const sent = mine.some(l => l.from === me && l.round === round);
+  return {
+    ok: true,
+    me: me,
+    family: familyNames_(),
+    round: round,
+    target: target,
+    sent: sent,
+    nextDraw: getSetting_('다음 추첨 날짜') || '',
+    inbox: mine.filter(l => l.to === me).map(l => ({ from: l.from, round: l.round, at: l.at, text: l.text })).reverse(),
+    outbox: mine.filter(l => l.from === me).map(l => ({ to: l.to, round: l.round, at: l.at, text: l.text })).reverse()
+  };
+}
+
+function send_(me, text) {
+  text = text.replace(/\r\n/g, '\n').trim();
+  if (!text) return { ok: false, error: 'empty' };
+  if (text.length > MAX_LEN) return { ok: false, error: 'long' };
+  const round = currentRound_();
+  const target = targetOf_(round, me);
+  if (!target) return { ok: false, error: 'noround' };
+  const already = readLetters_().some(l => l.from === me && l.round === round);
+  if (already) return { ok: false, error: 'already' };
+  const safe = /^[=+\-@]/.test(text) ? "'" + text : text;   // 시트 수식으로 바뀌지 않게
+  SpreadsheetApp.getActive().getSheetByName(TAB.letters)
+    .appendRow([new Date().toISOString(), round, me, target, safe]);
+  return state_(me);
+}
+
+/* ---------- 추첨 ---------- */
+
+function maybeAutoDraw_() {
+  const nextTxt = getSetting_('다음 추첨 날짜');
+  const next = nextTxt && parseDate_(nextTxt);
+  if (!next || new Date() < next) return;
+  drawRound_();
+  const gap = parseInt(getSetting_('반복 간격(일)') || '0', 10);
+  if (gap > 0) {
+    let n = next;
+    const now = new Date();
+    while (n <= now) n = new Date(n.getFullYear(), n.getMonth(), n.getDate() + gap);
+    setSetting_('다음 추첨 날짜', fmtDate_(n));
+  } else {
+    setSetting_('다음 추첨 날짜', '');
+  }
+}
+
+/* 모두 한 명씩 쓰고 한 명씩 받기. 자기 자신은 안 됨. 가능하면 지난 회차와 다른 짝. */
+function drawRound_() {
+  const names = familyNames_();
+  const round = currentRound_();
+  const prev = {};
+  if (round > 0) names.forEach(n => { prev[n] = targetOf_(round, n); });
+
+  let best = null;
+  for (let t = 0; t < 2000; t++) {
+    const p = shuffle_(names.slice());
+    if (p.some((x, i) => x === names[i])) continue;
+    best = p;
+    if (!p.some((x, i) => prev[names[i]] === x)) break;
+  }
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.draw);
+  const now = new Date().toISOString();
+  const rows = names.map((n, i) => [round + 1, n, best[i], now]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+}
+
+function shuffle_(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+/* ---------- 시트 읽고 쓰기 ---------- */
+
+function ensureTabs_(ss) {
+  const heads = {};
+  heads[TAB.family] = ['이름', '비밀 글자', '개인 주소'];
+  heads[TAB.draw] = ['회차', '쓰는 사람', '받는 사람', '추첨 시각'];
+  heads[TAB.letters] = ['보낸 시각', '회차', '보낸 사람', '받는 사람', '내용'];
+  heads[TAB.settings] = ['항목', '값'];
+  Object.keys(heads).forEach(name => {
+    let sh = ss.getSheetByName(name);
+    if (!sh) sh = ss.insertSheet(name);
+    if (sh.getLastRow() === 0) {
+      sh.getRange(1, 1, 1, heads[name].length).setValues([heads[name]]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+  });
+  ss.getSheetByName(TAB.settings).getRange('B:B').setNumberFormat('@');
+  if (!getSetting_('반복 간격(일)')) setSetting_('반복 간격(일)', '7');
+}
+
+function rows_(tab) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(tab);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+}
+
+function familyNames_() {
+  return rows_(TAB.family).map(r => String(r[0]).trim()).filter(Boolean);
+}
+
+function whoIs_(key) {
+  key = String(key || '').trim();
+  if (!key) return null;
+  const r = rows_(TAB.family).find(r => String(r[1]).trim() === key);
+  return r ? String(r[0]).trim() : null;
+}
+
+function currentRound_() {
+  return rows_(TAB.draw).reduce((m, r) => Math.max(m, Number(r[0]) || 0), 0);
+}
+
+function targetOf_(round, name) {
+  const r = rows_(TAB.draw).find(r => Number(r[0]) === round && String(r[1]).trim() === name);
+  return r ? String(r[2]).trim() : '';
+}
+
+function readLetters_() {
+  return rows_(TAB.letters).map(r => ({
+    at: r[0] instanceof Date ? r[0].toISOString() : String(r[0]),
+    round: Number(r[1]) || 0,
+    from: String(r[2]).trim(),
+    to: String(r[3]).trim(),
+    text: String(r[4])
+  }));
+}
+
+function getSetting_(name) {
+  const r = rows_(TAB.settings).find(r => String(r[0]).trim() === name);
+  if (!r) return '';
+  const v = r[1];
+  return v instanceof Date ? fmtDate_(v) : String(v).trim();
+}
+
+function setSetting_(name, value) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.settings);
+  const data = rows_(TAB.settings);
+  const i = data.findIndex(r => String(r[0]).trim() === name);
+  if (i >= 0) sh.getRange(i + 2, 2).setValue(value);
+  else sh.appendRow([name, value]);
+}
+
+function buildLinks_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.family);
+  let site = getSetting_('사이트 주소');
+  if (!site || sh.getLastRow() < 2) return;
+  if (!/\/$/.test(site) && !/\.html$/.test(site)) site += '/';
+  const data = sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues();
+  sh.getRange(2, 3, data.length, 1).setValues(data.map(r => [r[1] ? site + '?k=' + r[1] : '']));
+}
+
+function newKey_(used) {
+  const abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let k;
+  do {
+    k = '';
+    for (let i = 0; i < 10; i++) k += abc[Math.floor(Math.random() * abc.length)];
+  } while (used[k]);
+  used[k] = true;
+  return k;
+}
+
+function parseDate_(txt) {
+  const m = String(txt).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));   // 그날 0시 (스크립트 시간대)
+}
+
+function fmtDate_(d) {
+  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}

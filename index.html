@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6efe3">
+<title>💌 비밀 편지</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <p class="loading">편지함을 여는 중…</p>
+</main>
+
+<div id="roulette" class="overlay" hidden>
+  <div class="roulette-box">
+    <p class="roulette-label">이번 회차 마니또는…</p>
+    <div class="roulette-name" id="rouletteName">?</div>
+    <p class="roulette-result" id="rouletteResult"></p>
+    <button type="button" class="btn" id="rouletteGo" hidden>편지 쓰러 가기 ✍️</button>
+  </div>
+</div>
+
+<div id="reader" class="overlay" hidden>
+  <article class="paper reader-paper">
+    <button type="button" class="close" id="readerClose" aria-label="닫기">✕</button>
+    <p class="paper-to" id="readerTo"></p>
+    <div class="paper-text" id="readerText"></div>
+    <p class="paper-from" id="readerFrom"></p>
+    <p class="paper-meta" id="readerMeta"></p>
+  </article>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
