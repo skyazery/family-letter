@@ -1,11 +1,26 @@
 /* 가족 비밀 편지 – 시트 프로그램
-   시트에서 확장 프로그램 → Apps Script 에 이 파일 전체를 붙여넣어요.
+   Apps Script 에 이 파일 전체를 붙여넣어요. (처음 설정 방법은 setupAll 위 설명을 봐요)
    웹페이지(app.js)는 이 프로그램과만 이야기해요.
    비밀 지키기: 각 사람에게는 "자기가 쓸 상대"와 "자기가 받은/보낸 편지"만 돌려줘요. */
 
 const NAMES = ['거룩', '순결', '소리', '시온', '보금'];   // 처음 설정할 때만 쓰여요
 const TAB = { family: '가족', draw: '추첨', letters: '편지', settings: '설정' };
 const MAX_LEN = 3000;
+const DEFAULT_SITE = 'https://skyazery.github.io/family-letter/';
+
+/* 편지를 저장하는 시트: 시트에 붙은 프로그램이면 그 시트, 아니면 setupAll 이 만든 시트 */
+let SS_CACHE = null;
+function ss_() {
+  if (SS_CACHE) return SS_CACHE;
+  let ss = null;
+  try { ss = SpreadsheetApp.getActive(); } catch (e) { ss = null; }
+  if (!ss) {
+    const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+    if (id) ss = SpreadsheetApp.openById(id);
+  }
+  SS_CACHE = ss;
+  return ss;
+}
 
 /* ---------- 시트 메뉴 ---------- */
 
@@ -18,16 +33,44 @@ function onOpen() {
     .addToUi();
 }
 
+/* 처음 설정. 두 가지 방법 모두 돼요.
+   - 시트에 붙은 프로그램: 시트 메뉴 「💌 비밀 편지 → ① 처음 설정하기」
+   - 따로 만든 프로그램: Apps Script 편집 화면 위쪽에서 setupAll 을 고르고 ▶ 실행
+     → 「가족 비밀 편지 (시트)」가 새로 만들어지고, 실행 로그에 시트 주소가 나와요. */
 function setupAll() {
-  const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActive();
+  let ss = ss_();
+  if (!ss) {
+    ss = SpreadsheetApp.create('가족 비밀 편지 (시트)');
+    PropertiesService.getScriptProperties().setProperty('SHEET_ID', ss.getId());
+    SS_CACHE = ss;
+  }
   ensureTabs_(ss);
+  ['시트1', 'Sheet1'].forEach(n => {
+    const s = ss.getSheetByName(n);
+    if (s && s.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s);
+  });
 
   const fam = ss.getSheetByName(TAB.family);
   if (fam.getLastRow() < 2) {
     const used = {};
     const rows = NAMES.map(n => [n, newKey_(used), '']);
     fam.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+
+  let ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) { ui = null; }
+  if (!ui) {   // 편집 화면에서 실행: 기본값으로 설정
+    if (!getSetting_('사이트 주소')) setSetting_('사이트 주소', DEFAULT_SITE);
+    buildLinks_();
+    if (currentRound_() === 0) drawRound_();
+    if (!getSetting_('다음 추첨 날짜')) {
+      const t = new Date();
+      setSetting_('다음 추첨 날짜', fmtDate_(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 7 - ((t.getDay() + 6) % 7))));
+    }
+    Logger.log('✅ 설정 끝! 시트 주소: ' + ss.getUrl());
+    Logger.log('다음 추첨: ' + getSetting_('다음 추첨 날짜') + ' / 반복 간격: ' + getSetting_('반복 간격(일)') + '일');
+    Logger.log('추첨 날짜는 시트의 「설정」 탭에서 바꿀 수 있어요.');
+    return;
   }
 
   const site = ui.prompt('웹페이지 주소',
@@ -45,7 +88,7 @@ function setupAll() {
 
 function menuSetNextDraw() {
   const ui = SpreadsheetApp.getUi();
-  ensureTabs_(SpreadsheetApp.getActive());
+  ensureTabs_(ss_());
   const now = getSetting_('다음 추첨 날짜') || '(없음)';
   const d = ui.prompt('다음 추첨 날짜',
     '지금 설정: ' + now + '\n\n새 날짜를 2026-12-21 처럼 넣어 주세요.\n그날 0시가 지나면 새 회차가 추첨돼요.\n(비워 두면 자동 추첨을 하지 않아요)',
@@ -97,6 +140,7 @@ function doPost(e) {
 function handle_(action, key, p) {
   try {
     return withLock_(() => {
+      if (!ss_()) return { ok: false, error: 'nosheet' };
       maybeAutoDraw_();
       const me = whoIs_(key);
       if (!me) return { ok: false, error: 'nokey' };
@@ -138,7 +182,7 @@ function send_(me, text) {
   const already = readLetters_().some(l => l.from === me && l.round === round);
   if (already) return { ok: false, error: 'already' };
   const safe = /^[=+\-@]/.test(text) ? "'" + text : text;   // 시트 수식으로 바뀌지 않게
-  SpreadsheetApp.getActive().getSheetByName(TAB.letters)
+  ss_().getSheetByName(TAB.letters)
     .appendRow([new Date().toISOString(), round, me, target, safe]);
   return state_(me);
 }
@@ -175,7 +219,7 @@ function drawRound_() {
     best = p;
     if (!p.some((x, i) => prev[names[i]] === x)) break;
   }
-  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.draw);
+  const sh = ss_().getSheetByName(TAB.draw);
   const now = new Date().toISOString();
   const rows = names.map((n, i) => [round + 1, n, best[i], now]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
@@ -210,7 +254,7 @@ function ensureTabs_(ss) {
 }
 
 function rows_(tab) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(tab);
+  const sh = ss_().getSheetByName(tab);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
 }
@@ -253,7 +297,7 @@ function getSetting_(name) {
 }
 
 function setSetting_(name, value) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.settings);
+  const sh = ss_().getSheetByName(TAB.settings);
   const data = rows_(TAB.settings);
   const i = data.findIndex(r => String(r[0]).trim() === name);
   if (i >= 0) sh.getRange(i + 2, 2).setValue(value);
@@ -261,7 +305,7 @@ function setSetting_(name, value) {
 }
 
 function buildLinks_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(TAB.family);
+  const sh = ss_().getSheetByName(TAB.family);
   let site = getSetting_('사이트 주소');
   if (!site || sh.getLastRow() < 2) return;
   if (!/\/$/.test(site) && !/\.html$/.test(site)) site += '/';

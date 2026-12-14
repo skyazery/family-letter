@@ -1,7 +1,7 @@
 /* 가족 비밀 편지 – 웹페이지
    API_URL: 시트의 Apps Script를 "웹 앱"으로 배포한 뒤 받은 주소를 넣어요.
    비워 두면 시험 모드(가짜 가족, 이 기기 안에서만)로 동작해요. */
-const API_URL = '';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxSQ4HKcSlP49O0EN4thdcm4umjiIgBaGh_n2KD6YC3arO3wSuglrD81KsndcG-sPX8Jw/exec';
 
 const MAX_LEN = 3000;
 const $app = document.getElementById('app');
