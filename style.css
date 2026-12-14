@@ -154,3 +154,19 @@ main {
 @media (prefers-reduced-motion: reduce) {
   .roulette-name.done { animation: none; }
 }
+
+/* 마감 · 도착 예정 · 관리자 */
+.chip.hot { color: var(--seal-dark); border-color: #efc7bd; background: #fff1ec; }
+.coming {
+  background: #fff1ec; border: 1px solid #efc7bd; color: var(--seal-dark); border-radius: 14px;
+  padding: 12px 14px; margin: -6px 0 18px; font-weight: 700; font-size: 15px;
+}
+.admin { margin-top: 26px; border-style: dashed; }
+.admin label { display: block; font-size: 14px; font-weight: 700; margin: 10px 0 4px; }
+.admin input, .admin select {
+  width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: #fff; color: var(--ink); min-height: 46px;
+}
+.admin .btn { margin-top: 14px; }
+.admin .btn.ghost { margin-top: 4px; }
+.admin-msg { margin: 8px 0 0 !important; color: var(--ok) !important; font-weight: 700; text-align: center; }

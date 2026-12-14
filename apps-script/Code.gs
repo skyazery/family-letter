@@ -7,6 +7,9 @@ const NAMES = ['거룩', '순결', '소리', '시온', '보금'];   // 처음 �
 const TAB = { family: '가족', draw: '추첨', letters: '편지', settings: '설정' };
 const MAX_LEN = 3000;
 const DEFAULT_SITE = 'https://skyazery.github.io/family-letter/';
+const TZ = 'Asia/Tbilisi';            // 날짜는 모두 트빌리시 시간
+const WINDOW_MS = 24 * 3600 * 1000;   // 추첨 뒤 하루 동안 편지 쓰기 → 끝나는 순간 모두에게 전달
+const ADMIN_NAME = '거룩';             // 웹페이지에서 추첨 날짜를 정할 수 있는 사람 (설정 탭 「관리자」로 바꿀 수 있음)
 
 /* 편지를 저장하는 시트: 시트에 붙은 프로그램이면 그 시트, 아니면 setupAll 이 만든 시트 */
 let SS_CACHE = null;
@@ -146,6 +149,17 @@ function handle_(action, key, p) {
       if (!me) return { ok: false, error: 'nokey' };
       if (action === 'me') return state_(me);
       if (action === 'send') return send_(me, String(p.text || ''));
+      if (action === 'setDraw' || action === 'drawNow') {
+        if (!isAdmin_(me)) return { ok: false, error: 'notadmin' };
+        if (action === 'drawNow') { drawRound_(new Date()); return state_(me); }
+        const date = String(p.date || '').trim();
+        if (date && !parseDate_(date)) return { ok: false, error: 'baddate' };
+        if (date && fmtDate_(parseDate_(date)) < fmtDate_(new Date())) return { ok: false, error: 'pastdate' };
+        const gap = parseInt(p.gap, 10);
+        setSetting_('다음 추첨 날짜', date ? fmtDate_(parseDate_(date)) : '');
+        if (!isNaN(gap) && gap >= 0 && gap <= 60) setSetting_('반복 간격(일)', String(gap));
+        return state_(me);
+      }
       return { ok: false, error: 'bad' };
     });
   } catch (err) {
@@ -153,23 +167,61 @@ function handle_(action, key, p) {
   }
 }
 
+/* 받는 사람에게는 그 회차의 쓰기 마감이 지난 편지만 보여요 (다음 날 전달). */
 function state_(me) {
+  const now = Date.now();
   const round = currentRound_();
   const target = targetOf_(round, me);
+  const times = roundTimes_();
+  const cur = times[round] || null;
+  const open = !!(cur && target && now >= cur.start && now < cur.end);
+  const deliverAt = r => (times[r] ? times[r].end : 0);
   const letters = readLetters_();
   const mine = letters.filter(l => l.from === me || l.to === me);
   const sent = mine.some(l => l.from === me && l.round === round);
-  return {
+  const toMe = mine.filter(l => l.to === me);
+  const res = {
     ok: true,
     me: me,
     family: familyNames_(),
     round: round,
     target: target,
     sent: sent,
+    writeOpen: open,
+    deadline: cur ? new Date(cur.end).toISOString() : '',
     nextDraw: getSetting_('다음 추첨 날짜') || '',
-    inbox: mine.filter(l => l.to === me).map(l => ({ from: l.from, round: l.round, at: l.at, text: l.text })).reverse(),
-    outbox: mine.filter(l => l.from === me).map(l => ({ to: l.to, round: l.round, at: l.at, text: l.text })).reverse()
+    inbox: toMe.filter(l => deliverAt(l.round) <= now)
+      .map(l => ({ from: l.from, round: l.round, at: new Date(deliverAt(l.round)).toISOString(), text: l.text })).reverse(),
+    coming: toMe.filter(l => deliverAt(l.round) > now)
+      .map(l => ({ round: l.round, arrive: new Date(deliverAt(l.round)).toISOString() })),
+    outbox: mine.filter(l => l.from === me)
+      .map(l => ({ to: l.to, round: l.round, at: l.at, arrive: new Date(deliverAt(l.round)).toISOString(), text: l.text })).reverse()
   };
+  if (isAdmin_(me)) res.admin = { nextDraw: res.nextDraw, gap: parseInt(getSetting_('반복 간격(일)') || '0', 10) || 0, today: fmtDate_(new Date()) };
+  return res;
+}
+
+function isAdmin_(me) {
+  return me === (getSetting_('관리자') || ADMIN_NAME);
+}
+
+/* 회차마다 { start: 쓰기 시작, end: 쓰기 마감 = 전달 시각 } (밀리초) */
+function roundTimes_() {
+  const out = {};
+  rows_(TAB.draw).forEach(r => {
+    const n = Number(r[0]) || 0;
+    if (!n || out[n]) return;
+    const start = toMs_(r[3]);
+    const end = toMs_(r[4]) || (start + WINDOW_MS);
+    out[n] = { start: start, end: end };
+  });
+  return out;
+}
+
+function toMs_(v) {
+  if (v instanceof Date) return v.getTime();
+  const t = Date.parse(String(v || ''));
+  return isNaN(t) ? 0 : t;
 }
 
 function send_(me, text) {
@@ -179,6 +231,8 @@ function send_(me, text) {
   const round = currentRound_();
   const target = targetOf_(round, me);
   if (!target) return { ok: false, error: 'noround' };
+  const cur = roundTimes_()[round];
+  if (!cur || Date.now() >= cur.end) return { ok: false, error: 'closed' };
   const already = readLetters_().some(l => l.from === me && l.round === round);
   if (already) return { ok: false, error: 'already' };
   const safe = /^[=+\-@]/.test(text) ? "'" + text : text;   // 시트 수식으로 바뀌지 않게
@@ -193,12 +247,12 @@ function maybeAutoDraw_() {
   const nextTxt = getSetting_('다음 추첨 날짜');
   const next = nextTxt && parseDate_(nextTxt);
   if (!next || new Date() < next) return;
-  drawRound_();
+  drawRound_(next);   // 쓰기 시간은 추첨일 0시부터 하루
   const gap = parseInt(getSetting_('반복 간격(일)') || '0', 10);
   if (gap > 0) {
     let n = next;
     const now = new Date();
-    while (n <= now) n = new Date(n.getFullYear(), n.getMonth(), n.getDate() + gap);
+    while (n <= now) n = new Date(n.getTime() + gap * 24 * 3600 * 1000);
     setSetting_('다음 추첨 날짜', fmtDate_(n));
   } else {
     setSetting_('다음 추첨 날짜', '');
@@ -206,7 +260,8 @@ function maybeAutoDraw_() {
 }
 
 /* 모두 한 명씩 쓰고 한 명씩 받기. 자기 자신은 안 됨. 가능하면 지난 회차와 다른 짝. */
-function drawRound_() {
+function drawRound_(startAt) {
+  const start = startAt || new Date();
   const names = familyNames_();
   const round = currentRound_();
   const prev = {};
@@ -220,9 +275,10 @@ function drawRound_() {
     if (!p.some((x, i) => prev[names[i]] === x)) break;
   }
   const sh = ss_().getSheetByName(TAB.draw);
-  const now = new Date().toISOString();
-  const rows = names.map((n, i) => [round + 1, n, best[i], now]);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+  if (!sh.getRange(1, 5).getValue()) sh.getRange(1, 4, 1, 2).setValues([['쓰기 시작', '쓰기 마감 (= 전달)']]).setFontWeight('bold');
+  const s = start.toISOString(), e = new Date(start.getTime() + WINDOW_MS).toISOString();
+  const rows = names.map((n, i) => [round + 1, n, best[i], s, e]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
 }
 
 function shuffle_(a) {
@@ -327,11 +383,13 @@ function newKey_(used) {
 function parseDate_(txt) {
   const m = String(txt).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!m) return null;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));   // 그날 0시 (스크립트 시간대)
+  const s = m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  const d = Utilities.parseDate(s, TZ, 'yyyy-MM-dd');   // 그날 0시 (트빌리시)
+  return fmtDate_(d) === s ? d : null;
 }
 
 function fmtDate_(d) {
-  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return Utilities.formatDate(d, TZ, 'yyyy-MM-dd');
 }
 
 function withLock_(fn) {

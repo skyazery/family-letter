@@ -35,37 +35,57 @@ async function api(action, body) {
 
 /* ---------- 시험 모드: 이 기기의 저장소만 사용 ---------- */
 const DEMO_FAMILY = ['해', '달', '별', '숲', '강'];
+const H = 3600e3;
 function demoDb() {
-  let db = JSON.parse(localStorage.getItem('fl-demo') || 'null');
+  let db = JSON.parse(localStorage.getItem('fl-demo2') || 'null');
   if (!db) {
-    db = { round: 1, draw: { 해: '별', 달: '강', 별: '숲', 숲: '해', 강: '달' }, letters: [
-      { from: '숲', to: '해', round: 1, at: new Date(Date.now() - 864e5).toISOString(), text: '해야, 요즘 아침마다 깨워 줘서 고마워.\n덕분에 학교에 한 번도 안 늦었어! 🌞' },
-      { from: '강', to: '달', round: 1, at: new Date().toISOString(), text: '달에게 쓴 편지 (해는 볼 수 없어요)' }
-    ] };
-    localStorage.setItem('fl-demo', JSON.stringify(db));
+    const now = Date.now();
+    db = { round: 2, nextDraw: '', gap: 7,
+      times: { 1: { start: now - 50 * H, end: now - 26 * H }, 2: { start: now - 2 * H, end: now + 22 * H } },
+      draw: { 1: { 해: '달', 달: '별', 별: '강', 숲: '해', 강: '숲' }, 2: { 해: '별', 달: '강', 별: '숲', 숲: '해', 강: '달' } },
+      letters: [
+        { from: '숲', to: '해', round: 1, at: new Date(now - 40 * H).toISOString(), text: '해야, 요즘 아침마다 깨워 줘서 고마워.\n덕분에 학교에 한 번도 안 늦었어! 🌞' },
+        { from: '숲', to: '해', round: 2, at: new Date(now - H).toISOString(), text: '아직 도착 전인 편지예요' }
+      ] };
+    localStorage.setItem('fl-demo2', JSON.stringify(db));
   }
   return db;
 }
 function demoApi(action, body) {
   const db = demoDb();
   const me = KEY.replace(/^demo-/, '');
-  if (DEMO_FAMILY.indexOf(me) < 0) return Promise.resolve({ ok: false, error: 'nokey' });
+  const fail = e => Promise.resolve({ ok: false, error: e });
+  if (DEMO_FAMILY.indexOf(me) < 0) return fail('nokey');
+  const now = Date.now();
+  const cur = db.times[db.round];
   if (action === 'send') {
     const text = String(body.text || '').trim();
-    if (!text) return Promise.resolve({ ok: false, error: 'empty' });
-    if (db.letters.some(l => l.from === me && l.round === db.round)) return Promise.resolve({ ok: false, error: 'already' });
-    db.letters.push({ from: me, to: db.draw[me], round: db.round, at: new Date().toISOString(), text: text });
-    localStorage.setItem('fl-demo', JSON.stringify(db));
+    if (!text) return fail('empty');
+    if (now >= cur.end) return fail('closed');
+    if (db.letters.some(l => l.from === me && l.round === db.round)) return fail('already');
+    db.letters.push({ from: me, to: db.draw[db.round][me], round: db.round, at: new Date().toISOString(), text: text });
   }
+  if (action === 'setDraw') { db.nextDraw = body.date; db.gap = +body.gap; }
+  if (action === 'drawNow') {
+    db.round++; db.times[db.round] = { start: now, end: now + 24 * H };
+    db.draw[db.round] = { 해: '강', 달: '해', 별: '달', 숲: '별', 강: '숲' };
+  }
+  localStorage.setItem('fl-demo2', JSON.stringify(db));
+  const end = r => db.times[r].end;
   const mine = db.letters.filter(l => l.from === me || l.to === me);
-  const d = new Date(); d.setDate(d.getDate() + 7 - ((d.getDay() + 6) % 7));
-  return new Promise(res => setTimeout(() => res({
-    ok: true, me: me, family: DEMO_FAMILY, round: db.round, target: db.draw[me],
+  const toMe = mine.filter(l => l.to === me);
+  const res = {
+    ok: true, me: me, family: DEMO_FAMILY, round: db.round, target: db.draw[db.round][me],
     sent: mine.some(l => l.from === me && l.round === db.round),
-    nextDraw: d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(),
-    inbox: mine.filter(l => l.to === me).reverse(),
-    outbox: mine.filter(l => l.from === me).reverse()
-  }), 250));
+    writeOpen: now >= cur.start && now < cur.end, deadline: new Date(cur.end).toISOString(),
+    nextDraw: db.nextDraw,
+    inbox: toMe.filter(l => end(l.round) <= now).map(l => Object.assign({}, l, { at: new Date(end(l.round)).toISOString() })).reverse(),
+    coming: toMe.filter(l => end(l.round) > now).map(l => ({ round: l.round, arrive: new Date(end(l.round)).toISOString() })),
+    outbox: mine.filter(l => l.from === me).map(l => Object.assign({ arrive: new Date(end(l.round)).toISOString() }, l)).reverse()
+  };
+  const t = new Date();
+  if (me === '해') res.admin = { nextDraw: db.nextDraw, gap: db.gap, today: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0') };
+  return new Promise(r => setTimeout(() => r(res), 250));
 }
 
 /* ---------- 도우미 ---------- */
@@ -89,8 +109,20 @@ function fmtDay(txt) {
 function fmtWhen(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return '';
-  const h = d.getHours(), mi = String(d.getMinutes()).padStart(2, '0');
-  return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + mi;
+  const h = d.getHours(), m = d.getMinutes(), mi = String(m).padStart(2, '0');
+  const day = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ';
+  if (h === 0 && m === 0) return day + '0시';
+  return day + (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + mi;
+}
+/* 마감 시각: 0시 마감은 "전날 밤 12시"로 보여 줘요 */
+function fmtUntil(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  if (d.getHours() === 0 && d.getMinutes() === 0) {
+    const p = new Date(d.getTime() - 60000);
+    return (p.getMonth() + 1) + '월 ' + p.getDate() + '일 밤 12시';
+  }
+  return fmtWhen(iso);
 }
 const draftKey = () => 'fl-draft-' + KEY + '-' + (S ? S.round : 0);
 const seenKey = () => 'fl-seen-' + KEY;
@@ -107,9 +139,12 @@ function render() {
   kids.push(el('h1', { class: 'hello' }, '안녕, ' + S.me + '! 💌'));
   kids.push(el('div', { class: 'chips' },
     el('span', { class: 'chip' }, S.round ? S.round + '회차' : '추첨 전'),
+    S.writeOpen ? el('span', { class: 'chip hot' }, '⏰ ' + fmtUntil(S.deadline) + '까지 쓰기') : null,
     S.nextDraw ? el('span', { class: 'chip' }, '다음 추첨 ' + fmtDay(S.nextDraw)) : null));
   kids.push(writing ? writeCard() : mainCard());
+  if (S.coming && S.coming.length) kids.push(comingNote());
   kids.push(lettersBlock());
+  if (S.admin) kids.push(adminCard());
   $app.replaceChildren(...kids);
 }
 
@@ -117,8 +152,10 @@ function demoBar() {
   return el('div', { class: 'demo' },
     el('div', null, '🧪 시험 모드예요. 이 기기 안에서만 저장돼요.'),
     DEMO_FAMILY.map(n => el('a', { href: '?k=demo-' + encodeURIComponent(n) }, n)),
-    el('a', { href: '#', onclick: e => { e.preventDefault(); localStorage.removeItem('fl-demo'); location.reload(); } }, '처음부터'));
+    el('a', { href: '#', onclick: e => { e.preventDefault(); localStorage.removeItem('fl-demo2'); location.reload(); } }, '처음부터'));
 }
+
+const nextTxt = () => S.nextDraw ? fmtDay(S.nextDraw) + '에 새 마니또를 뽑아요.' : '다음 추첨 날짜를 기다려 주세요.';
 
 function mainCard() {
   if (!S.round || !S.target) {
@@ -131,14 +168,58 @@ function mainCard() {
     return el('section', { class: 'card center' },
       el('div', { class: 'big-envelope' }, '📮'),
       el('h2', { class: 'sent-ok' }, '이번 회차 편지를 보냈어요!'),
-      el('p', null, S.target + '에게 잘 전해졌어요. ' + (S.nextDraw ? fmtDay(S.nextDraw) + '에 새 마니또를 뽑아요.' : '다음 추첨을 기다려 주세요.')),
+      el('p', null, S.writeOpen
+        ? S.target + '에게 ' + fmtWhen(S.deadline) + '에 도착해요. 그때까지는 비밀이에요 🤫'
+        : S.target + '에게 도착했어요. ' + nextTxt()),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => { tab = 'outbox'; render(); } }, '보낸 편지 보기'));
+  }
+  if (!S.writeOpen) {
+    return el('section', { class: 'card center' },
+      el('div', { class: 'big-envelope' }, '🌙'),
+      el('h2', null, '이번 회차 편지 쓰기가 끝났어요'),
+      el('p', null, nextTxt()));
   }
   return el('section', { class: 'card center' },
     el('div', { class: 'big-envelope' }, '✉️'),
     el('h2', null, '이번 회차 편지를 써 볼까요?'),
-    el('p', null, '버튼을 누르면 이번 회차에 편지를 쓸 사람이 나와요. 다른 가족은 누가 누구에게 쓰는지 몰라요.'),
+    el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + fmtWhen(S.deadline) + '에 모두에게 한꺼번에 도착해요.'),
     el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '💌 편지 쓰기'));
+}
+
+function comingNote() {
+  const t = S.coming.map(c => c.arrive).sort()[0];
+  return el('div', { class: 'coming' }, '📬 나에게 오는 편지가 ' + S.coming.length + '통 있어요! ' + fmtWhen(t) + '에 도착해요.');
+}
+
+function adminCard() {
+  const date = el('input', { type: 'date', id: 'adminDate', min: S.admin.today });
+  date.value = S.admin.nextDraw || '';
+  const gap = el('select', { id: 'adminGap' },
+    [[0, '반복 안 함'], [7, '매주'], [14, '2주마다']].map(([v, t]) => el('option', { value: v }, t)));
+  gap.value = String([0, 7, 14].indexOf(S.admin.gap) >= 0 ? S.admin.gap : 0);
+  const msg = el('p', { class: 'admin-msg', role: 'status' });
+  const why = { baddate: '날짜 모양이 달라요.', pastdate: '오늘이나 그 뒤 날짜를 골라 주세요.', notadmin: '날짜를 정할 수 없는 주소예요.' };
+  const run = async (action, body, okText) => {
+    msg.textContent = '저장하는 중…';
+    try {
+      const r = await api(action, body);
+      if (!r.ok) throw r;
+      S = r; render();
+      document.querySelector('.admin-msg').textContent = okText;
+    } catch (e) { msg.textContent = (e && why[e.error]) || '저장하지 못했어요. 다시 눌러 주세요.'; }
+  };
+  return el('section', { class: 'card admin' },
+    el('h2', null, '⚙️ 추첨 날짜 정하기'),
+    el('p', null, S.me + '에게만 보이는 칸이에요. 추첨일 0시에 새 마니또를 뽑고, 그날 하루 동안 편지를 써요. 다음 날 0시에 모두에게 도착해요.'),
+    el('label', { for: 'adminDate' }, '다음 추첨 날짜'), date,
+    el('label', { for: 'adminGap' }, '그 뒤로'), gap,
+    el('button', { type: 'button', class: 'btn wide', onclick: () => run('setDraw', { date: date.value, gap: +gap.value },
+      date.value ? '저장했어요: ' + fmtDay(date.value) + ' 추첨' : '저장했어요: 자동 추첨 없음') }, '저장'),
+    el('button', { type: 'button', class: 'btn ghost wide', onclick: () => {
+      if (!confirm('지금 바로 새로 추첨할까요?\n지금부터 24시간 동안 편지를 쓰고, 그 뒤에 도착해요.\n이번 회차에 아직 안 쓴 사람은 더 쓸 수 없어요.')) return;
+      run('drawNow', {}, (S.round + 1) + '회차 추첨을 했어요.');
+    } }, '지금 바로 새로 추첨하기'),
+    msg);
 }
 
 function writeCard() {
@@ -167,10 +248,10 @@ function writeCard() {
       S = r; writing = false; tab = 'outbox'; render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      const why = { empty: '내용을 써 주세요.', long: '편지가 너무 길어요.', already: '이번 회차 편지는 이미 보냈어요.', noround: '지금은 추첨된 회차가 없어요.' };
+      const why = { empty: '내용을 써 주세요.', long: '편지가 너무 길어요.', already: '이번 회차 편지는 이미 보냈어요.', noround: '지금은 추첨된 회차가 없어요.', closed: '편지 쓰기 시간이 끝났어요. 다음 회차에 써 주세요.' };
       msg.textContent = (e && why[e.error]) || '보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요. (쓴 내용은 남아 있어요)';
       sendBtn.disabled = false; sendBtn.textContent = '보내기 📮';
-      if (e && (e.error === 'already' || e.error === 'noround')) load();
+      if (e && (e.error === 'already' || e.error === 'noround' || e.error === 'closed')) { localStorage.removeItem(draftKey()); writing = false; load(); }
     }
   });
   setTimeout(() => { upd(); ta.focus(); }, 0);
@@ -195,11 +276,12 @@ function lettersBlock() {
   const items = list.map(l => {
     const who = tab === 'inbox' ? iga(l.from) + ' 보낸 편지' : l.to + '에게 보낸 편지';
     const isNew = tab === 'inbox' && new Date(l.at).getTime() > seen;
-    return el('button', { type: 'button', class: 'env' + (isNew ? ' new' : ''), onclick: () => openLetter(l) },
+    return el('button', { type: 'button', class: 'env' + (isNew ? ' new' : ''), onclick: () => openLetter(l, tab === 'inbox') },
       el('span', { class: 'env-icon', 'aria-hidden': 'true' }),
       el('span', { class: 'env-body' },
         el('div', { class: 'env-who' }, (isNew ? '🆕 ' : '') + who),
-        el('div', { class: 'env-when' }, l.round + '회차 · ' + fmtWhen(l.at)),
+        el('div', { class: 'env-when' }, l.round + '회차 · ' + (tab === 'inbox' ? fmtWhen(l.at) + ' 도착'
+          : (new Date(l.arrive).getTime() > Date.now() ? '📬 ' + fmtWhen(l.arrive) + ' 도착 예정' : fmtWhen(l.arrive) + ' 도착'))),
         el('div', { class: 'env-preview' }, l.text.split('\n')[0])));
   });
   return el('section', null,
@@ -212,12 +294,11 @@ function lettersBlock() {
 
 /* ---------- 편지 읽기 ---------- */
 const $reader = document.getElementById('reader');
-function openLetter(l) {
-  const inbox = 'from' in l;
+function openLetter(l, inbox) {
   document.getElementById('readerTo').textContent = (inbox ? S.me : l.to) + '에게';
   document.getElementById('readerText').textContent = l.text;
   document.getElementById('readerFrom').textContent = (inbox ? l.from : S.me) + ' 씀';
-  document.getElementById('readerMeta').textContent = l.round + '회차 · ' + fmtWhen(l.at);
+  document.getElementById('readerMeta').textContent = l.round + '회차 · ' + (inbox ? fmtWhen(l.at) + ' 도착' : fmtWhen(l.at) + ' 보냄');
   $reader.hidden = false;
   document.getElementById('readerClose').focus();
   if (inbox) {
