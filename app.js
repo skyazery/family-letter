@@ -136,7 +136,8 @@ function showError(title, text) {
 function render() {
   const kids = [];
   if (DEMO) kids.push(demoBar());
-  kids.push(el('h1', { class: 'hello' }, '안녕, ' + S.me + '! 💌'));
+  kids.push(el('p', { class: 'merry' }, 'Merry Christmas'));
+  kids.push(el('h1', { class: 'hello' }, '안녕, ' + S.me + '! 🎄'));
   kids.push(el('div', { class: 'chips' },
     el('span', { class: 'chip' }, S.round ? S.round + '회차' : '추첨 전'),
     S.writeOpen ? el('span', { class: 'chip hot' }, '⏰ ' + fmtUntil(S.deadline) + '까지 쓰기') : null,
@@ -160,13 +161,13 @@ const nextTxt = () => S.nextDraw ? fmtDay(S.nextDraw) + '에 새 마니또를 �
 function mainCard() {
   if (!S.round || !S.target) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '⏳'),
+      el('div', { class: 'big-envelope' }, '🎄'),
       el('h2', null, '아직 추첨 전이에요'),
       el('p', null, S.nextDraw ? fmtDay(S.nextDraw) + '에 추첨해요.' : '추첨 날짜가 정해지면 편지를 쓸 수 있어요.'));
   }
   if (S.sent) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '📮'),
+      el('div', { class: 'big-envelope' }, '🦌'),
       el('h2', { class: 'sent-ok' }, '이번 회차 편지를 보냈어요!'),
       el('p', null, S.writeOpen
         ? S.target + '에게 ' + fmtWhen(S.deliver || S.deadline) + '에 도착해요. 그때까지는 비밀이에요 🤫'
@@ -175,12 +176,12 @@ function mainCard() {
   }
   if (!S.writeOpen) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '🌙'),
+      el('div', { class: 'big-envelope' }, '⛄'),
       el('h2', null, '이번 회차 편지 쓰기가 끝났어요'),
       el('p', null, (S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + fmtWhen(S.deliver) + '에 도착해요. ' : '') + nextTxt()));
   }
   return el('section', { class: 'card center' },
-    el('div', { class: 'big-envelope' }, '✉️'),
+    el('div', { class: 'big-envelope' }, '🎁'),
     el('h2', null, '이번 회차 편지를 써 볼까요?'),
     el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + fmtWhen(S.deliver || S.deadline) + '에 모두에게 한꺼번에 도착해요.'),
     el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '💌 편지 쓰기'));
@@ -390,6 +391,26 @@ function startWriting() {
   tick();
   $go.onclick = () => { $box.hidden = true; writing = true; render(); };
 }
+
+/* ---------- 눈 내리기 (움직임 줄이기 설정이면 멈춘 눈) ---------- */
+(function snow() {
+  const box = document.getElementById('snow');
+  if (!box) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (let i = 0; i < 28; i++) {
+    const f = document.createElement('i');
+    const size = 4 + Math.random() * 6;
+    f.style.left = (Math.random() * 100) + 'vw';
+    f.style.width = f.style.height = size + 'px';
+    f.style.opacity = (0.35 + Math.random() * 0.5).toFixed(2);
+    if (still) f.style.top = (Math.random() * 100) + 'vh';
+    else {
+      f.style.animationDuration = (9 + Math.random() * 10).toFixed(1) + 's';
+      f.style.animationDelay = (-Math.random() * 18).toFixed(1) + 's';
+    }
+    box.appendChild(f);
+  }
+})();
 
 /* ---------- 시작 ---------- */
 async function load() {
