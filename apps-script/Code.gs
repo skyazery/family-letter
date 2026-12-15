@@ -12,7 +12,7 @@ const DAY_MS = 24 * 3600 * 1000;
 /* 설정 탭 (거룩 화면 ⚙️ 칸에서 바꿔요)
    추첨 날짜들   : 2026-12-21,2026-12-25 처럼 여러 날. 그날 0시에 추첨
    쓰기 기간(일) : 추첨일부터 며칠 동안 쓸지 (1 = 그날 하루)
-   전달 시각     : 쓰기가 끝난 다음 날 몇 시에 도착할지 (예: 08:00)
+   전달 시각     : 쓰기가 끝난 다음 날 몇 시에 도착할지 (예: 08:00). end = 쓰기가 끝난 즉시
    반복 간격(일) : 마지막 날짜 뒤로 자동 반복 (0 = 안 함, 7 = 매주) */
 const ADMIN_NAME = '거룩';             // 웹페이지에서 추첨 날짜를 정할 수 있는 사람 (설정 탭 「관리자」로 바꿀 수 있음)
 
@@ -169,7 +169,7 @@ function handle_(action, key, p) {
         }
         const days = parseInt(p.days, 10), gap = parseInt(p.gap, 10), time = String(p.time || '');
         if (isNaN(days) || days < 1 || days > 14) return { ok: false, error: 'baddays' };
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'badtime' };
+        if (time !== 'end' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'badtime' };
         setDates_(dates);
         setSetting_('쓰기 기간(일)', String(days));
         setSetting_('전달 시각', time);
@@ -284,9 +284,9 @@ function maybeAutoDraw_() {
 /* 설정값 읽기 */
 function opts_() {
   const days = parseInt(getSetting_('쓰기 기간(일)') || '1', 10);
-  const time = getSetting_('전달 시각') || '00:00';
+  const time = getSetting_('전달 시각') || 'end';
   const gap = parseInt(getSetting_('반복 간격(일)') || '0', 10);
-  return { days: days >= 1 ? days : 1, time: /^\d\d:\d\d$/.test(time) ? time : '00:00', gap: gap > 0 ? gap : 0 };
+  return { days: days >= 1 ? days : 1, time: time === 'end' || /^\d\d:\d\d$/.test(time) ? time : 'end', gap: gap > 0 ? gap : 0 };
 }
 
 function getDates_() {
@@ -303,6 +303,7 @@ function setDates_(list) {
 
 /* 쓰기 마감 뒤 처음 오는 「전달 시각」 (마감이 0시이고 전달 시각이 08:00이면 그날 아침 8시) */
 function deliverTime_(end, time) {
+  if (time === 'end') return end;   // 쓰기가 끝난 즉시
   const day = Utilities.formatDate(end, TZ, 'yyyy-MM-dd');
   let d = Utilities.parseDate(day + ' ' + time, TZ, 'yyyy-MM-dd HH:mm');
   if (d < end) d = new Date(d.getTime() + DAY_MS);

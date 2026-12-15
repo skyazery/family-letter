@@ -40,7 +40,7 @@ function demoDb() {
   let db = JSON.parse(localStorage.getItem('fl-demo3') || 'null');
   if (!db) {
     const now = Date.now();
-    db = { round: 2, dates: [], days: 1, time: '08:00', gap: 0,
+    db = { round: 2, dates: [], days: 1, time: 'end', gap: 0,
       times: { 1: { start: now - 50 * H, end: now - 26 * H, deliver: now - 18 * H }, 2: { start: now - 2 * H, end: now + 22 * H, deliver: now + 30 * H } },
       draw: { 1: { 해: '달', 달: '별', 별: '강', 숲: '해', 강: '숲' }, 2: { 해: '별', 달: '강', 별: '숲', 숲: '해', 강: '달' } },
       letters: [
@@ -67,7 +67,7 @@ function demoApi(action, body) {
   }
   if (action === 'setDraw') { db.dates = body.dates.slice().sort(); db.days = body.days; db.time = body.time; db.gap = body.gap; }
   if (action === 'drawNow') {
-    db.round++; db.times[db.round] = { start: now, end: now + db.days * 24 * H, deliver: now + db.days * 24 * H + 8 * H };
+    db.round++; db.times[db.round] = { start: now, end: now + db.days * 24 * H, deliver: now + db.days * 24 * H + (db.time === 'end' ? 0 : 8 * H) };
     db.draw[db.round] = { 해: '강', 달: '해', 별: '달', 숲: '별', 강: '숲' };
   }
   localStorage.setItem('fl-demo3', JSON.stringify(db));
@@ -203,9 +203,10 @@ function fmtClock(t) {
 }
 
 let adminDraft = null;   // 저장 전 고친 내용
+let lastClock = '';
 function adminCard() {
   const A = S.admin;
-  if (!adminDraft) adminDraft = { dates: A.dates.slice(), days: A.days || 1, time: A.time || '08:00', gap: A.gap || 0 };
+  if (!adminDraft) adminDraft = { dates: A.dates.slice(), days: A.days || 1, time: A.time || 'end', gap: A.gap || 0 };
   const D = adminDraft;
   const msg = el('p', { class: 'admin-msg', role: 'status' });
   const redraw = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
@@ -226,8 +227,12 @@ function adminCard() {
   const days = el('select', { id: 'adminDays', onchange: e => { D.days = +e.target.value; redraw(); } },
     [1, 2, 3, 4, 5, 6, 7].map(n => el('option', { value: n }, n === 1 ? '1일 (추첨일 하루)' : n + '일')));
   days.value = String(D.days);
-  const time = el('input', { type: 'time', id: 'adminTime', step: 300, onchange: e => { if (e.target.value) { D.time = e.target.value; redraw(); } } });
-  time.value = D.time;
+  const instant = D.time === 'end';
+  const when = el('select', { id: 'adminWhen', onchange: e => { D.time = e.target.value === 'end' ? 'end' : (lastClock || '08:00'); redraw(); } },
+    el('option', { value: 'end' }, '쓰기가 끝난 즉시'), el('option', { value: 'clock' }, '다음 날 정한 시각에'));
+  when.value = instant ? 'end' : 'clock';
+  const time = el('input', { type: 'time', id: 'adminTime', step: 300, 'aria-label': '도착 시각', onchange: e => { if (e.target.value) { D.time = lastClock = e.target.value; redraw(); } } });
+  time.value = instant ? (lastClock || '08:00') : D.time;
   const gap = el('select', { id: 'adminGap', onchange: e => { D.gap = +e.target.value; redraw(); } },
     [[0, '반복 안 함'], [7, '매주 반복'], [14, '2주마다 반복']].map(([v, t]) => el('option', { value: v }, t)));
   gap.value = String([0, 7, 14].indexOf(D.gap) >= 0 ? D.gap : 0);
@@ -235,7 +240,7 @@ function adminCard() {
   const ex = D.dates[0];
   const example = ex ? el('p', { class: 'example' },
     '예) ' + fmtDay(ex) + ' 0시 추첨 → ' + fmtDay(addDays(ex, D.days - 1)).replace(/\(.\)$/, '') + ' 밤 12시까지 쓰기 → '
-    + fmtDay(addDays(ex, D.days)) + ' ' + fmtClock(D.time) + ' 도착') : null;
+    + (instant ? '끝나자마자 도착' : fmtDay(addDays(ex, D.days)) + ' ' + fmtClock(D.time) + ' 도착')) : null;
 
   const why = { baddate: '날짜 모양이 달라요.', pastdate: '지난 날짜가 있어요. 빼고 다시 저장해 주세요.', baddays: '쓰기 기간을 다시 골라 주세요.', badtime: '도착 시각을 다시 골라 주세요.', notadmin: '설정을 바꿀 수 없는 주소예요.' };
   const run = async (action, body, okText) => {
@@ -256,12 +261,12 @@ function adminCard() {
     list,
     el('div', { class: 'row' }, pick, addBtn),
     el('label', { for: 'adminDays' }, '편지 쓰는 기간'), days,
-    el('label', { for: 'adminTime' }, '편지 도착 시각 (쓰기가 끝난 다음 날)'), time,
+    el('label', { for: 'adminWhen' }, '편지 도착'), when, instant ? null : time,
     el('label', { for: 'adminGap' }, '마지막 날짜가 지나면'), gap,
     example,
     el('button', { type: 'button', class: 'btn wide', disabled: !changed, onclick: () => run('setDraw', D, '저장했어요 ✓') }, changed ? '저장' : '저장됨 ✓'),
     el('button', { type: 'button', class: 'btn ghost wide', onclick: () => {
-      if (!confirm('지금 바로 새로 추첨할까요?\n지금부터 ' + D.days + '일 동안 편지를 쓰고, 그다음 ' + fmtClock(D.time) + '에 도착해요.\n이번 회차에 아직 안 쓴 사람은 더 쓸 수 없어요.')) return;
+      if (!confirm('지금 바로 새로 추첨할까요?\n지금부터 ' + D.days + '일 동안 편지를 쓰고, ' + (D.time === 'end' ? '끝나자마자' : '그다음 ' + fmtClock(D.time) + '에') + ' 도착해요.\n이번 회차에 아직 안 쓴 사람은 더 쓸 수 없어요.')) return;
       run('drawNow', {}, (S.round + 1) + '회차 추첨을 했어요.');
     } }, '지금 바로 새로 추첨하기'),
     msg);
