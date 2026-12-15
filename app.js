@@ -124,6 +124,11 @@ function fmtUntil(iso) {
   }
   return fmtWhen(iso);
 }
+/* 도착 시각 말하기: 쓰기 마감과 같은 순간이면 "17일 밤 12시, 쓰기가 끝나자마자" */
+function arriveTxt(iso) {
+  const instant = S && S.deadline && new Date(iso).getTime() === new Date(S.deadline).getTime();
+  return instant ? fmtUntil(iso) + ', 쓰기가 끝나자마자' : fmtWhen(iso) + '에';
+}
 const draftKey = () => 'fl-draft-' + KEY + '-' + (S ? S.round : 0);
 const seenKey = () => 'fl-seen-' + KEY;
 const revealedKey = () => 'fl-revealed-' + KEY + '-' + S.round;
@@ -171,26 +176,26 @@ function mainCard() {
       art(baubleSvg()),
       el('h2', { class: 'sent-ok' }, '이번 회차 편지를 보냈어요!'),
       el('p', null, S.writeOpen
-        ? S.target + '에게 ' + fmtWhen(S.deliver || S.deadline) + '에 도착해요. 그때까지는 비밀이에요 🤫'
-        : (new Date(S.deliver).getTime() > Date.now() ? S.target + '에게 ' + fmtWhen(S.deliver) + '에 도착해요. ' : S.target + '에게 도착했어요. ') + nextTxt()),
+        ? S.target + '에게 ' + arriveTxt(S.deliver || S.deadline) + ' 도착해요. 그때까지는 비밀이에요 🤫'
+        : (new Date(S.deliver).getTime() > Date.now() ? S.target + '에게 ' + arriveTxt(S.deliver) + ' 도착해요. ' : S.target + '에게 도착했어요. ') + nextTxt()),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => { tab = 'outbox'; render(); } }, '보낸 편지 보기'));
   }
   if (!S.writeOpen) {
     return el('section', { class: 'card center' },
       art(candleSvg()),
       el('h2', null, '이번 회차 편지 쓰기가 끝났어요'),
-      el('p', null, (S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + fmtWhen(S.deliver) + '에 도착해요. ' : '') + nextTxt()));
+      el('p', null, (S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + arriveTxt(S.deliver) + ' 도착해요. ' : '') + nextTxt()));
   }
   return el('section', { class: 'card center' },
     art(envelopeSvg(104)),
     el('h2', null, '이번 회차 편지를 써 볼까요?'),
-    el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + fmtWhen(S.deliver || S.deadline) + '에 모두에게 한꺼번에 도착해요.'),
+    el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + (arriveTxt(S.deliver || S.deadline).indexOf('쓰기가 끝나자마자') >= 0 ? '쓰기가 끝나자마자' : fmtWhen(S.deliver) + '에') + ' 모두에게 한꺼번에 도착해요.'),
     el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '편지 쓰기'));
 }
 
 function comingNote() {
   const t = S.coming.map(c => c.arrive).sort()[0];
-  return el('div', { class: 'coming' }, '나에게 오는 편지가 ' + S.coming.length + '통 있어요! ' + fmtWhen(t) + '에 도착해요.');
+  return el('div', { class: 'coming' }, '나에게 오는 편지가 ' + S.coming.length + '통 있어요! ' + arriveTxt(t) + ' 도착해요.');
 }
 
 function addDays(ymd, n) {
