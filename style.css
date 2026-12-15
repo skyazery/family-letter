@@ -170,3 +170,23 @@ main {
 .admin .btn { margin-top: 14px; }
 .admin .btn.ghost { margin-top: 4px; }
 .admin-msg { margin: 8px 0 0 !important; color: var(--ok) !important; font-weight: 700; text-align: center; }
+
+/* 추첨 설정 칸 */
+.date-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.date-chip {
+  display: inline-flex; align-items: center; gap: 4px; background: #fff1ec; border: 1px solid #efc7bd;
+  color: var(--seal-dark); border-radius: 999px; padding: 4px 6px 4px 12px; font-weight: 700; font-size: 15px;
+}
+.date-chip button {
+  border: 0; background: transparent; color: var(--seal-dark); font-size: 14px; width: 28px; height: 28px;
+  border-radius: 50%; cursor: pointer;
+}
+.date-chip button:active { background: rgba(194, 65, 45, .15); }
+.muted { color: var(--soft); font-size: 15px; }
+.admin .row { display: flex; gap: 8px; }
+.admin .row input { flex: 1; }
+.btn.small { margin-top: 0 !important; padding: 0 14px; min-height: 46px; white-space: nowrap; }
+.example {
+  background: #f8f1e5; border-radius: 12px; padding: 10px 12px; margin: 14px 0 0 !important;
+  color: var(--ink) !important; font-size: 15px;
+}
