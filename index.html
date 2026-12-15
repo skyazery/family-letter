@@ -7,10 +7,13 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#123a2e">
 <title>🎄 비밀 편지</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Playfair+Display:ital,wght@1,500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="lights" aria-hidden="true"></div>
+<div class="bokeh" aria-hidden="true"></div>
 <div id="snow" aria-hidden="true"></div>
 <main id="app" aria-live="polite">
   <p class="loading">편지함을 여는 중…</p>
@@ -18,10 +21,10 @@
 
 <div id="roulette" class="overlay" hidden>
   <div class="roulette-box">
-    <p class="roulette-label">🎄 이번 회차 마니또는…</p>
+    <p class="roulette-label">이번 회차 마니또는</p>
     <div class="roulette-name" id="rouletteName">?</div>
     <p class="roulette-result" id="rouletteResult"></p>
-    <button type="button" class="btn" id="rouletteGo" hidden>편지 쓰러 가기 ✍️</button>
+    <button type="button" class="btn" id="rouletteGo" hidden>편지 쓰러 가기</button>
   </div>
 </div>
 

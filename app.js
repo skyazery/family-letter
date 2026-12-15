@@ -137,7 +137,8 @@ function render() {
   const kids = [];
   if (DEMO) kids.push(demoBar());
   kids.push(el('p', { class: 'merry' }, 'Merry Christmas'));
-  kids.push(el('h1', { class: 'hello' }, '안녕, ' + S.me + '! 🎄'));
+  kids.push(el('h1', { class: 'hello' }, '안녕, ' + S.me));
+  kids.push(divider());
   kids.push(el('div', { class: 'chips' },
     el('span', { class: 'chip' }, S.round ? S.round + '회차' : '추첨 전'),
     S.writeOpen ? el('span', { class: 'chip hot' }, '⏰ ' + fmtUntil(S.deadline) + '까지 쓰기') : null,
@@ -161,13 +162,13 @@ const nextTxt = () => S.nextDraw ? fmtDay(S.nextDraw) + '에 새 마니또를 �
 function mainCard() {
   if (!S.round || !S.target) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '🎄'),
+      art(wreathSvg()),
       el('h2', null, '아직 추첨 전이에요'),
       el('p', null, S.nextDraw ? fmtDay(S.nextDraw) + '에 추첨해요.' : '추첨 날짜가 정해지면 편지를 쓸 수 있어요.'));
   }
   if (S.sent) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '🦌'),
+      art(baubleSvg()),
       el('h2', { class: 'sent-ok' }, '이번 회차 편지를 보냈어요!'),
       el('p', null, S.writeOpen
         ? S.target + '에게 ' + fmtWhen(S.deliver || S.deadline) + '에 도착해요. 그때까지는 비밀이에요 🤫'
@@ -176,20 +177,20 @@ function mainCard() {
   }
   if (!S.writeOpen) {
     return el('section', { class: 'card center' },
-      el('div', { class: 'big-envelope' }, '⛄'),
+      art(candleSvg()),
       el('h2', null, '이번 회차 편지 쓰기가 끝났어요'),
       el('p', null, (S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + fmtWhen(S.deliver) + '에 도착해요. ' : '') + nextTxt()));
   }
   return el('section', { class: 'card center' },
-    el('div', { class: 'big-envelope' }, '🎁'),
+    art(envelopeSvg(104)),
     el('h2', null, '이번 회차 편지를 써 볼까요?'),
     el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + fmtWhen(S.deliver || S.deadline) + '에 모두에게 한꺼번에 도착해요.'),
-    el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '💌 편지 쓰기'));
+    el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '편지 쓰기'));
 }
 
 function comingNote() {
   const t = S.coming.map(c => c.arrive).sort()[0];
-  return el('div', { class: 'coming' }, '📬 나에게 오는 편지가 ' + S.coming.length + '통 있어요! ' + fmtWhen(t) + '에 도착해요.');
+  return el('div', { class: 'coming' }, '나에게 오는 편지가 ' + S.coming.length + '통 있어요! ' + fmtWhen(t) + '에 도착해요.');
 }
 
 function addDays(ymd, n) {
@@ -328,17 +329,17 @@ function lettersBlock() {
     const who = tab === 'inbox' ? iga(l.from) + ' 보낸 편지' : l.to + '에게 보낸 편지';
     const isNew = tab === 'inbox' && new Date(l.at).getTime() > seen;
     return el('button', { type: 'button', class: 'env' + (isNew ? ' new' : ''), onclick: () => openLetter(l, tab === 'inbox') },
-      el('span', { class: 'env-icon', 'aria-hidden': 'true' }),
+      (() => { const i = el('span', { class: 'env-icon', 'aria-hidden': 'true' }); i.innerHTML = envelopeSvg(46); return i; })(),
       el('span', { class: 'env-body' },
-        el('div', { class: 'env-who' }, (isNew ? '🆕 ' : '') + who),
+        el('div', { class: 'env-who' }, (isNew ? '● ' : '') + who),
         el('div', { class: 'env-when' }, l.round + '회차 · ' + (tab === 'inbox' ? fmtWhen(l.at) + ' 도착'
           : (new Date(l.arrive).getTime() > Date.now() ? '📬 ' + fmtWhen(l.arrive) + ' 도착 예정' : fmtWhen(l.arrive) + ' 도착'))),
         el('div', { class: 'env-preview' }, l.text.split('\n')[0])));
   });
   return el('section', null,
     el('div', { class: 'tabs', role: 'tablist' },
-      tabBtn('inbox', '📥 받은 편지', S.inbox.length),
-      tabBtn('outbox', '📤 보낸 편지', S.outbox.length)),
+      tabBtn('inbox', '받은 편지', S.inbox.length),
+      tabBtn('outbox', '보낸 편지', S.outbox.length)),
     el('div', { class: 'list' }, items.length ? items :
       el('p', { class: 'empty' }, tab === 'inbox' ? '아직 받은 편지가 없어요.' : '아직 보낸 편지가 없어요.')));
 }
@@ -390,6 +391,61 @@ function startWriting() {
   };
   tick();
   $go.onclick = () => { $box.hidden = true; writing = true; render(); };
+}
+
+/* ---------- 장식 그림 (금박 선화) ---------- */
+const GOLD = '#c9a45c', CRIMSON = '#9e2a2f', PINE = '#1f5a44', PINE2 = '#2f7458';
+function wreathSvg() {
+  let leaves = '';
+  for (let i = 0; i < 26; i++) {
+    const a = i / 26 * 360, r = i % 2 ? 31 : 36;
+    leaves += '<ellipse cx="60" cy="' + (60 - r) + '" rx="5.5" ry="11" fill="' + (i % 3 ? PINE : PINE2) + '" transform="rotate(' + a + ' 60 60) rotate(' + (i % 2 ? 35 : -35) + ' 60 ' + (60 - r) + ')"/>';
+  }
+  let berries = '';
+  [20, 75, 140, 215, 290, 335].forEach(a => {
+    const x = 60 + 34 * Math.sin(a * Math.PI / 180), y = 60 - 34 * Math.cos(a * Math.PI / 180);
+    berries += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.4" fill="' + CRIMSON + '"/><circle cx="' + (x + 4).toFixed(1) + '" cy="' + (y + 2).toFixed(1) + '" r="2.8" fill="#b8353a"/>';
+  });
+  return '<svg viewBox="0 0 120 120" width="84" height="84" aria-hidden="true">'
+    + '<circle cx="60" cy="60" r="34" fill="none" stroke="' + GOLD + '" stroke-width=".8" opacity=".7"/>' + leaves + berries
+    + '<path d="M60 92 C48 82 38 88 42 98 C46 106 56 98 60 92 Z M60 92 C72 82 82 88 78 98 C74 106 64 98 60 92 Z" fill="' + CRIMSON + '" stroke="' + GOLD + '" stroke-width="1"/>'
+    + '<path d="M58 94 L50 114 M62 94 L70 114" stroke="' + CRIMSON + '" stroke-width="4" stroke-linecap="round"/>'
+    + '<circle cx="60" cy="93" r="4" fill="' + GOLD + '"/></svg>';
+}
+function envelopeSvg(size) {
+  return '<svg viewBox="0 0 120 90" width="' + (size || 96) + '" height="' + Math.round((size || 96) * .75) + '" aria-hidden="true">'
+    + '<rect x="6" y="10" width="108" height="72" rx="6" fill="#fbf4e4" stroke="' + GOLD + '" stroke-width="1.6"/>'
+    + '<path d="M6 16 L60 52 L114 16" fill="none" stroke="' + GOLD + '" stroke-width="1.6"/>'
+    + '<path d="M6 80 L46 44 M114 80 L74 44" fill="none" stroke="' + GOLD + '" stroke-width="1" opacity=".6"/>'
+    + '<circle cx="60" cy="52" r="13" fill="' + CRIMSON + '"/><circle cx="60" cy="52" r="9.5" fill="none" stroke="#d9b56a" stroke-width="1.2"/>'
+    + '<path d="M60 45.5 C63 49 63 55 60 58.5 C57 55 57 49 60 45.5 Z" fill="#d9b56a"/></svg>';
+}
+function baubleSvg() {
+  return '<svg viewBox="0 0 120 120" width="84" height="84" aria-hidden="true">'
+    + '<path d="M60 6 V26" stroke="' + GOLD + '" stroke-width="1.4"/>'
+    + '<rect x="51" y="24" width="18" height="11" rx="2" fill="' + GOLD + '"/>'
+    + '<circle cx="60" cy="72" r="38" fill="' + CRIMSON + '"/>'
+    + '<path d="M24 64 Q60 80 96 64" fill="none" stroke="#d9b56a" stroke-width="2"/>'
+    + '<path d="M23 76 Q60 92 97 76" fill="none" stroke="#d9b56a" stroke-width="1" opacity=".7"/>'
+    + '<circle cx="60" cy="71" r="2.6" fill="#f3dfa8"/><circle cx="44" cy="67" r="1.8" fill="#f3dfa8"/><circle cx="76" cy="67" r="1.8" fill="#f3dfa8"/>'
+    + '<ellipse cx="45" cy="52" rx="9" ry="5" fill="#fff" opacity=".25" transform="rotate(-30 45 52)"/></svg>';
+}
+function candleSvg() {
+  return '<svg viewBox="0 0 120 120" width="84" height="84" aria-hidden="true">'
+    + '<circle cx="60" cy="30" r="20" fill="#f3d27a" opacity=".18"/>'
+    + '<path d="M60 14 C68 26 66 36 60 40 C54 36 52 26 60 14 Z" fill="#f0b94b"/>'
+    + '<path d="M60 24 C63 30 63 35 60 38 C57 35 57 30 60 24 Z" fill="#fff4cf"/>'
+    + '<rect x="47" y="42" width="26" height="54" rx="3" fill="#fbf4e4" stroke="' + GOLD + '" stroke-width="1.4"/>'
+    + '<path d="M47 52 H73" stroke="' + CRIMSON + '" stroke-width="3"/>'
+    + '<path d="M30 98 H90 L84 106 H36 Z" fill="' + GOLD + '"/>'
+    + '<path d="M22 100 C28 90 36 92 38 98 M98 100 C92 90 84 92 82 98" fill="none" stroke="' + PINE + '" stroke-width="5" stroke-linecap="round"/>'
+    + '<circle cx="36" cy="94" r="3" fill="' + CRIMSON + '"/><circle cx="84" cy="94" r="3" fill="' + CRIMSON + '"/></svg>';
+}
+function art(svg) { const s = document.createElement('div'); s.className = 'art'; s.innerHTML = svg; return s; }
+function divider() {
+  const d = document.createElement('div'); d.className = 'divider'; d.setAttribute('aria-hidden', 'true');
+  d.innerHTML = '<span></span><svg viewBox="0 0 24 12" width="24" height="12"><circle cx="12" cy="6" r="3" fill="' + GOLD + '"/><circle cx="4" cy="6" r="1.5" fill="' + GOLD + '"/><circle cx="20" cy="6" r="1.5" fill="' + GOLD + '"/></svg><span></span>';
+  return d;
 }
 
 /* ---------- 눈 내리기 (움직임 줄이기 설정이면 멈춘 눈) ---------- */
