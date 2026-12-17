@@ -65,23 +65,24 @@ function demoApi(action, body) {
     if (db.letters.some(l => l.from === me && l.round === db.round)) return fail('already');
     db.letters.push({ from: me, to: db.draw[db.round][me], round: db.round, at: new Date().toISOString(), text: text });
   }
-  if (action === 'setDraw') { db.dates = body.dates.slice().sort(); db.days = body.days; db.time = body.time; db.gap = body.gap; }
+  if (action === 'setDraw') { db.dates = body.dates.slice().sort(); db.days = body.days; db.time = body.time; db.gap = body.gap; if (body.time === 'now') cur.deliver = cur.start; }
   if (action === 'drawNow') {
-    db.round++; db.times[db.round] = { start: now, end: now + db.days * 24 * H, deliver: now + db.days * 24 * H + (db.time === 'end' ? 0 : 8 * H) };
+    db.round++; db.times[db.round] = { start: now, end: now + db.days * 24 * H, deliver: db.time === 'now' ? now : now + db.days * 24 * H + (db.time === 'end' ? 0 : 8 * H) };
     db.draw[db.round] = { 해: '강', 달: '해', 별: '달', 숲: '별', 강: '숲' };
   }
   localStorage.setItem('fl-demo3', JSON.stringify(db));
-  const end = r => db.times[r].deliver;
+  const inst = r => db.times[r].deliver <= db.times[r].start;
+  const end = l => inst(l.round) ? Date.parse(l.at) : db.times[l.round].deliver;
   const mine = db.letters.filter(l => l.from === me || l.to === me);
   const toMe = mine.filter(l => l.to === me);
   const res = {
     ok: true, me: me, family: DEMO_FAMILY, round: db.round, target: db.draw[db.round][me],
     sent: mine.some(l => l.from === me && l.round === db.round),
     writeOpen: now >= cur.start && now < cur.end, deadline: new Date(cur.end).toISOString(),
-    deliver: new Date(cur.deliver).toISOString(), nextDraw: db.dates[0] || '',
-    inbox: toMe.filter(l => end(l.round) <= now).map(l => Object.assign({}, l, { at: new Date(end(l.round)).toISOString() })).reverse(),
-    coming: toMe.filter(l => end(l.round) > now).map(l => ({ round: l.round, arrive: new Date(end(l.round)).toISOString() })),
-    outbox: mine.filter(l => l.from === me).map(l => Object.assign({ arrive: new Date(end(l.round)).toISOString() }, l)).reverse()
+    deliver: new Date(cur.deliver).toISOString(), instant: inst(db.round), nextDraw: db.dates[0] || '',
+    inbox: toMe.filter(l => end(l) <= now).map(l => Object.assign({}, l, { at: new Date(end(l)).toISOString() })).reverse(),
+    coming: toMe.filter(l => end(l) > now).map(l => ({ round: l.round, arrive: new Date(end(l)).toISOString() })),
+    outbox: mine.filter(l => l.from === me).map(l => Object.assign({ arrive: new Date(end(l)).toISOString() }, l)).reverse()
   };
   const t = new Date();
   if (me === '해') res.admin = { dates: db.dates, days: db.days, time: db.time, gap: db.gap, today: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0') };
@@ -175,7 +176,9 @@ function mainCard() {
     return el('section', { class: 'card center' },
       art(baubleSvg()),
       el('h2', { class: 'sent-ok' }, '이번 회차 편지를 보냈어요!'),
-      el('p', null, S.writeOpen
+      el('p', null, S.instant
+        ? S.target + '에게 편지가 바로 도착했어요. 💌 ' + (S.writeOpen ? '' : nextTxt())
+        : S.writeOpen
         ? S.target + '에게 ' + arriveTxt(S.deliver || S.deadline) + ' 도착해요. 그때까지는 비밀이에요 🤫'
         : (new Date(S.deliver).getTime() > Date.now() ? S.target + '에게 ' + arriveTxt(S.deliver) + ' 도착해요. ' : S.target + '에게 도착했어요. ') + nextTxt()),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => { tab = 'outbox'; render(); } }, '보낸 편지 보기'));
@@ -184,12 +187,12 @@ function mainCard() {
     return el('section', { class: 'card center' },
       art(candleSvg()),
       el('h2', null, '이번 회차 편지 쓰기가 끝났어요'),
-      el('p', null, (S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + arriveTxt(S.deliver) + ' 도착해요. ' : '') + nextTxt()));
+      el('p', null, (!S.instant && S.deliver && new Date(S.deliver).getTime() > Date.now() ? '편지는 ' + arriveTxt(S.deliver) + ' 도착해요. ' : '') + nextTxt()));
   }
   return el('section', { class: 'card center' },
     art(envelopeSvg(104)),
     el('h2', null, '이번 회차 편지를 써 볼까요?'),
-    el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + (arriveTxt(S.deliver || S.deadline).indexOf('쓰기가 끝나자마자') >= 0 ? '쓰기가 끝나자마자' : fmtWhen(S.deliver) + '에') + ' 모두에게 한꺼번에 도착해요.'),
+    el('p', null, '버튼을 누르면 편지를 쓸 사람이 나와요. ' + fmtUntil(S.deadline) + '까지 보내면, ' + (S.instant ? '보내자마자 바로 받는 사람에게 도착해요.' : (arriveTxt(S.deliver || S.deadline).indexOf('쓰기가 끝나자마자') >= 0 ? '쓰기가 끝나자마자' : fmtWhen(S.deliver) + '에') + ' 모두에게 한꺼번에 도착해요.')),
     el('button', { type: 'button', class: 'btn wide', onclick: startWriting }, '편지 쓰기'));
 }
 
@@ -234,10 +237,11 @@ function adminCard() {
   const days = el('select', { id: 'adminDays', onchange: e => { D.days = +e.target.value; redraw(); } },
     [1, 2, 3, 4, 5, 6, 7].map(n => el('option', { value: n }, n === 1 ? '1일 (추첨일 하루)' : n + '일')));
   days.value = String(D.days);
-  const instant = D.time === 'end';
-  const when = el('select', { id: 'adminWhen', onchange: e => { D.time = e.target.value === 'end' ? 'end' : (lastClock || '08:00'); redraw(); } },
-    el('option', { value: 'end' }, '쓰기가 끝난 즉시'), el('option', { value: 'clock' }, '다음 날 정한 시각에'));
-  when.value = instant ? 'end' : 'clock';
+  const now = D.time === 'now';
+  const instant = D.time === 'end' || now;   // 시각 칸이 필요 없는 경우
+  const when = el('select', { id: 'adminWhen', onchange: e => { const v = e.target.value; D.time = v === 'clock' ? (lastClock || '08:00') : v; redraw(); } },
+    el('option', { value: 'now' }, '보내자마자 바로'), el('option', { value: 'end' }, '쓰기가 끝난 즉시 (다 같이)'), el('option', { value: 'clock' }, '다음 날 정한 시각에 (다 같이)'));
+  when.value = now ? 'now' : D.time === 'end' ? 'end' : 'clock';
   const time = el('input', { type: 'time', id: 'adminTime', step: 300, 'aria-label': '도착 시각', onchange: e => { if (e.target.value) { D.time = lastClock = e.target.value; redraw(); } } });
   time.value = instant ? (lastClock || '08:00') : D.time;
   const gap = el('select', { id: 'adminGap', onchange: e => { D.gap = +e.target.value; redraw(); } },
@@ -247,7 +251,7 @@ function adminCard() {
   const ex = D.dates[0];
   const example = ex ? el('p', { class: 'example' },
     '예) ' + fmtDay(ex) + ' 0시 추첨 → ' + fmtDay(addDays(ex, D.days - 1)).replace(/\(.\)$/, '') + ' 밤 12시까지 쓰기 → '
-    + (instant ? '끝나자마자 도착' : fmtDay(addDays(ex, D.days)) + ' ' + fmtClock(D.time) + ' 도착')) : null;
+    + (now ? '보내자마자 바로 도착' : instant ? '끝나자마자 도착' : fmtDay(addDays(ex, D.days)) + ' ' + fmtClock(D.time) + ' 도착')) : null;
 
   const why = { baddate: '날짜 모양이 달라요.', pastdate: '지난 날짜가 있어요. 빼고 다시 저장해 주세요.', baddays: '쓰기 기간을 다시 골라 주세요.', badtime: '도착 시각을 다시 골라 주세요.', notadmin: '설정을 바꿀 수 없는 주소예요.' };
   const run = async (action, body, okText) => {
@@ -273,7 +277,7 @@ function adminCard() {
     example,
     el('button', { type: 'button', class: 'btn wide', disabled: !changed, onclick: () => run('setDraw', D, '저장했어요 ✓') }, changed ? '저장' : '저장됨 ✓'),
     el('button', { type: 'button', class: 'btn ghost wide', onclick: () => {
-      if (!confirm('지금 바로 새로 추첨할까요?\n지금부터 ' + D.days + '일 동안 편지를 쓰고, ' + (D.time === 'end' ? '끝나자마자' : '그다음 ' + fmtClock(D.time) + '에') + ' 도착해요.\n이번 회차에 아직 안 쓴 사람은 더 쓸 수 없어요.')) return;
+      if (!confirm('지금 바로 새로 추첨할까요?\n지금부터 ' + D.days + '일 동안 편지를 쓰고, ' + (D.time === 'now' ? '보내자마자 바로' : D.time === 'end' ? '끝나자마자' : '그다음 ' + fmtClock(D.time) + '에') + ' 도착해요.\n이번 회차에 아직 안 쓴 사람은 더 쓸 수 없어요.')) return;
       run('drawNow', {}, (S.round + 1) + '회차 추첨을 했어요.');
     } }, '지금 바로 새로 추첨하기'),
     msg);

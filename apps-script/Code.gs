@@ -12,7 +12,7 @@ const DAY_MS = 24 * 3600 * 1000;
 /* 설정 탭 (거룩 화면 ⚙️ 칸에서 바꿔요)
    추첨 날짜들   : 2026-12-21,2026-12-25 처럼 여러 날. 그날 0시에 추첨
    쓰기 기간(일) : 추첨일부터 며칠 동안 쓸지 (1 = 그날 하루)
-   전달 시각     : 쓰기가 끝난 다음 날 몇 시에 도착할지 (예: 08:00). end = 쓰기가 끝난 즉시
+   전달 시각     : 쓰기가 끝난 다음 날 몇 시에 도착할지 (예: 08:00). end = 쓰기가 끝난 즉시, now = 보내자마자 바로
    반복 간격(일) : 마지막 날짜 뒤로 자동 반복 (0 = 안 함, 7 = 매주) */
 const ADMIN_NAME = '거룩';             // 웹페이지에서 추첨 날짜를 정할 수 있는 사람 (설정 탭 「관리자」로 바꿀 수 있음)
 
@@ -169,11 +169,12 @@ function handle_(action, key, p) {
         }
         const days = parseInt(p.days, 10), gap = parseInt(p.gap, 10), time = String(p.time || '');
         if (isNaN(days) || days < 1 || days > 14) return { ok: false, error: 'baddays' };
-        if (time !== 'end' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'badtime' };
+        if (time !== 'end' && time !== 'now' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'badtime' };
         setDates_(dates);
         setSetting_('쓰기 기간(일)', String(days));
         setSetting_('전달 시각', time);
         setSetting_('반복 간격(일)', String(!isNaN(gap) && gap >= 0 && gap <= 60 ? gap : 0));
+        if (time === 'now') makeRoundInstant_(currentRound_());   // 지금 회차도 바로 도착으로
         return state_(me);
       }
       return { ok: false, error: 'bad' };
@@ -191,7 +192,12 @@ function state_(me) {
   const times = roundTimes_();
   const cur = times[round] || null;
   const open = !!(cur && target && now >= cur.start && now < cur.end);
-  const deliverAt = r => (times[r] ? times[r].deliver : 0);
+  /* 편지마다 도착 시각: 「보내자마자 바로」 회차면 보낸 시각, 아니면 그 회차의 전달 시각 */
+  const deliverAt = l => {
+    const t = times[l.round];
+    if (!t) return 0;
+    return t.instant ? (Date.parse(l.at) || t.start) : t.deliver;
+  };
   const letters = readLetters_();
   const mine = letters.filter(l => l.from === me || l.to === me);
   const sent = mine.some(l => l.from === me && l.round === round);
@@ -206,13 +212,14 @@ function state_(me) {
     writeOpen: open,
     deadline: cur ? new Date(cur.end).toISOString() : '',
     deliver: cur ? new Date(cur.deliver).toISOString() : '',
+    instant: !!(cur && cur.instant),
     nextDraw: getDates_()[0] || '',
-    inbox: toMe.filter(l => deliverAt(l.round) <= now)
-      .map(l => ({ from: l.from, round: l.round, at: new Date(deliverAt(l.round)).toISOString(), text: l.text })).reverse(),
-    coming: toMe.filter(l => deliverAt(l.round) > now)
-      .map(l => ({ round: l.round, arrive: new Date(deliverAt(l.round)).toISOString() })),
+    inbox: toMe.filter(l => deliverAt(l) <= now)
+      .map(l => ({ from: l.from, round: l.round, at: new Date(deliverAt(l)).toISOString(), text: l.text })).reverse(),
+    coming: toMe.filter(l => deliverAt(l) > now)
+      .map(l => ({ round: l.round, arrive: new Date(deliverAt(l)).toISOString() })),
     outbox: mine.filter(l => l.from === me)
-      .map(l => ({ to: l.to, round: l.round, at: l.at, arrive: new Date(deliverAt(l.round)).toISOString(), text: l.text })).reverse()
+      .map(l => ({ to: l.to, round: l.round, at: l.at, arrive: new Date(deliverAt(l)).toISOString(), text: l.text })).reverse()
   };
   if (isAdmin_(me)) {
     const o = opts_();
@@ -234,7 +241,7 @@ function roundTimes_() {
     const start = toMs_(r[3]);
     const end = toMs_(r[4]) || (start + DAY_MS);
     const deliver = toMs_(r[5]) || end;
-    out[n] = { start: start, end: end, deliver: deliver };
+    out[n] = { start: start, end: end, deliver: deliver, instant: deliver <= start };   // 전달 시각 = 쓰기 시작 → 보내자마자 바로
   });
   return out;
 }
@@ -286,7 +293,7 @@ function opts_() {
   const days = parseInt(getSetting_('쓰기 기간(일)') || '1', 10);
   const time = getSetting_('전달 시각') || 'end';
   const gap = parseInt(getSetting_('반복 간격(일)') || '0', 10);
-  return { days: days >= 1 ? days : 1, time: time === 'end' || /^\d\d:\d\d$/.test(time) ? time : 'end', gap: gap > 0 ? gap : 0 };
+  return { days: days >= 1 ? days : 1, time: time === 'end' || time === 'now' || /^\d\d:\d\d$/.test(time) ? time : 'end', gap: gap > 0 ? gap : 0 };
 }
 
 function getDates_() {
@@ -317,7 +324,7 @@ function drawRound_(startAt, onDate) {
   const o = opts_();
   const end = onDate ? parseDate_(fmtDate_(new Date(start.getTime() + o.days * DAY_MS + 12 * 3600 * 1000)))
                      : new Date(start.getTime() + o.days * DAY_MS);
-  const deliver = deliverTime_(end, o.time);
+  const deliver = o.time === 'now' ? start : deliverTime_(end, o.time);   // now: 보내자마자 바로
   const names = familyNames_();
   const round = currentRound_();
   const prev = {};
@@ -334,6 +341,16 @@ function drawRound_(startAt, onDate) {
   if (!sh.getRange(1, 6).getValue()) sh.getRange(1, 4, 1, 3).setValues([['쓰기 시작', '쓰기 마감', '전달 시각']]).setFontWeight('bold');
   const rows = names.map((n, i) => [round + 1, n, best[i], start.toISOString(), end.toISOString(), deliver.toISOString()]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, 6).setValues(rows);
+}
+
+/* 이미 추첨한 회차를 「보내자마자 바로」로: 그 회차의 전달 시각을 쓰기 시작 시각으로 */
+function makeRoundInstant_(round) {
+  if (!round) return;
+  const sh = ss_().getSheetByName(TAB.draw);
+  const data = rows_(TAB.draw);
+  data.forEach((r, i) => {
+    if (Number(r[0]) === round && r[3]) sh.getRange(i + 2, 6).setValue(r[3] instanceof Date ? r[3].toISOString() : String(r[3]));
+  });
 }
 
 function shuffle_(a) {
